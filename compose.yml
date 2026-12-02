@@ -35,16 +35,7 @@ services:
 
   controller-manager:
     image: ghcr.io/gitstore-dev/controller-manager:${GITSTORE_TAG:-latest}
-    environment:
-      - CONFIG_FILES
-    command:
-      - /bin/sh
-      - -ec
-      - |
-        : "$${CONFIG_FILES:=/etc/gitstore/gitstore.toml}"
-        set --
-        for f in $$CONFIG_FILES; do set -- "$$@" --config-file "$$f"; done
-        exec /app/controller-manager "$$@"
+    command: /app/controller-manager ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
     volumes:
       - ./configs:/etc/gitstore:ro
     depends_on:

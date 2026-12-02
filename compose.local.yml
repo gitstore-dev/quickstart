@@ -1,44 +1,46 @@
 services:
   credential-bootstrap:
     profiles: [local]
-    image: gitstore-quickstart-bootstrap:${GITSTORE_TAG:-latest}
-    build:
-      context: ./docker/bootstrap
-      args:
-        GITSTORE_TAG: ${GITSTORE_TAG:-latest}
+    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
+    user: "0:0"
     command:
-      - /bin/sh
-      - -ec
-      - |
-        rm -f /run/controller-bootstrap/serviceaccount.env
-        controller_key_dir=/run/controller-secrets/gitstore-controller-manager-signing-key
-        migration_dir="$$controller_key_dir.migration"
-        if [ -f "$$controller_key_dir" ]; then
-          test ! -e "$$migration_dir"
-          mkdir "$$migration_dir"
-          mv "$$controller_key_dir" "$$migration_dir/privateKey"
-        fi
-        if [ -d "$$migration_dir" ]; then
-          test ! -e "$$controller_key_dir"
-          mv "$$migration_dir" "$$controller_key_dir"
-        fi
-        /app/api gitctl generate-signing-key --private-key-path /run/api-issuer/serviceaccount-signing-key
-        chown 65532:65532 /run/api-issuer/serviceaccount-signing-key
-        mkdir -p "$$controller_key_dir"
-        /app/api gitctl generate-signing-key \
-          --private-key-path "$$controller_key_dir/privateKey" \
-          --record-output-path /run/controller-secrets/gitstore-controller-manager-signing-key.json \
-          --key-id controller-key
+      - /app/api
+      - gitctl
+      - bootstrap
+      - api
+      - --private-key-path
+      - /run/api-issuer/serviceaccount-signing-key
+      - --owner-uid
+      - "65532"
+      - --owner-gid
+      - "65532"
     volumes:
       - api-serviceaccount-issuer-key:/run/api-issuer
+    network_mode: none
+
+  controller-credential-bootstrap:
+    profiles: [local]
+    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
+    user: "0:0"
+    command:
+      - /app/api
+      - gitctl
+      - bootstrap
+      - controller
+      - --private-key-path
+      - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
+      - --record-output-path
+      - /run/controller-secrets/gitstore-controller-manager-signing-key.json
+      - --key-id
+      - controller-key
+    volumes:
       - controller-serviceaccount-secrets:/run/controller-secrets
-      - controller-serviceaccount-identity:/run/controller-bootstrap
-    networks: [gitstore]
+    network_mode: none
 
   serviceaccount-enrollment:
     profiles: [local]
     image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
-    # Only enrollment needs to read the root-owned controller key and write its identity.
+    # Enrollment reads the root-owned controller key and writes its identity.
     user: "0:0"
     environment:
       GITSTORE_BOOTSTRAP_ADMIN_USERNAME: ${GITSTORE_BOOTSTRAP_ADMIN_USERNAME:-admin}
@@ -57,12 +59,18 @@ services:
       - --private-key-path
       - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
       - --identity-output-path
-      - /run/controller-bootstrap/serviceaccount.env
+      - /run/controller-bootstrap/serviceaccount.toml
+      - --identity-output-format
+      - toml
+      # memdb assigns a new UID on restart; preserve keys and explicitly rebind it.
+      - --replace-identity
     depends_on:
       api:
         condition: service_healthy
+      controller-credential-bootstrap:
+        condition: service_completed_successfully
     volumes:
-      - controller-serviceaccount-secrets:/run/controller-secrets
+      - controller-serviceaccount-secrets:/run/controller-secrets:ro
       - controller-serviceaccount-identity:/run/controller-bootstrap
     networks: [gitstore]
 
@@ -77,19 +85,9 @@ services:
         condition: service_completed_successfully
 
   controller-manager:
-    environment:
-      - CONFIG_FILES
-    command:
-      - /bin/sh
-      - -ec
-      - |
-        : "$${CONFIG_FILES:=/etc/gitstore/gitstore.toml}"
-        serviceaccount_uid="$$(sed -n 's/^GITSTORE_CONTROLLER__SERVICEACCOUNT__UID=//p' /run/controller-bootstrap/serviceaccount.env)"
-        test -n "$$serviceaccount_uid"
-        export GITSTORE_CONTROLLER__SERVICEACCOUNT__UID="$$serviceaccount_uid"
-        set --
-        for f in $$CONFIG_FILES; do set -- "$$@" --config-file "$$f"; done
-        exec /app/controller-manager "$$@"
+    command: >-
+      /app/controller-manager ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
+      --config-file /run/controller-bootstrap/serviceaccount.toml
     volumes:
       - controller-serviceaccount-identity:/run/controller-bootstrap:ro
       - controller-serviceaccount-secrets:/run/secrets:ro

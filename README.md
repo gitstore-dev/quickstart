@@ -68,11 +68,10 @@ only reads settings no profile override changes.
 
 ### local (default)
 
-Memdb datastore, static-users auth. On first `make up`, `credential-bootstrap` generates the
-service-account signing keys and `serviceaccount-enrollment` registers `controller-manager`'s
-service account with `api` — both one-shot, both re-run safely on every `up`.
-The bootstrap helper adds an Alpine shell around the published API binary; no GitStore
-source compilation is needed. The API itself runs directly from its published image.
+Memdb datastore, static-users auth. Separate one-shot jobs prepare API and controller
+keys using the published API image; enrollment registers the controller and writes its
+identity configuration. All three jobs re-run safely on every `up`, preserving existing
+keys. No bootstrap image or shell is needed. Requires GitStore alpha.12 or later.
 
 Demo login: `admin` / `admin123` (`configs/users.yaml`). Change the password with
 `make hash-user-password PASSWORD=...` in GitStore's own repo and update the hash in
@@ -224,7 +223,7 @@ curl --cacert /tmp/gitstore-local-ca.crt https://localhost/admin/sso/clients
 curl --cacert /tmp/gitstore-local-ca.crt --user operator https://localhost/admin/user/identities
 ```
 
-Bridge and bootstrap containers still call the internal admin APIs directly, so operator
+Bridge and enrollment containers still call the internal admin APIs directly, so operator
 credentials do not enter their configuration. The bridge itself needs browser-accessible
 `/login` and `/consent` routes, but has no host port binding in proxy mode.
 
@@ -276,7 +275,7 @@ newest build pre-GA. After the first stable (non-prerelease) release ships, `lat
 moving on prereleases — pin `GITSTORE_TAG` in `.env` once you depend on this for more than a
 quick local test.
 Release image tags omit the Git tag's leading `v`; for example,
-`GITSTORE_TAG=0.1.0-alpha.11`.
+`GITSTORE_TAG=0.1.0-alpha.12`.
 
 ## Known limitations
 
