@@ -49,15 +49,15 @@ class ComposePortsTest(unittest.TestCase):
     def test_coordinated_release_tags_and_bridge_override(self):
         for tag, bridge_tag, expected in (
             ("latest", "", "latest"),
-            ("0.1.0-alpha.11", "", "0.1.0-alpha.11"),
-            ("0.1.0-alpha.11", "custom-bridge", "custom-bridge"),
+            ("0.1.0-alpha.12", "", "0.1.0-alpha.12"),
+            ("0.1.0-alpha.12", "custom-bridge", "custom-bridge"),
         ):
             with self.subTest(tag=tag, bridge_tag=bridge_tag):
                 result = compose(identity="oidc", tag=tag, bridge_tag=bridge_tag)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for image in ("api", "git-service", "controller-manager"):
                     self.assertIn(f"image: ghcr.io/gitstore-dev/{image}:{tag}", result.stdout)
-                self.assertIn(f"image: gitstore-quickstart-bootstrap:{tag}", result.stdout)
+                self.assertNotIn("gitstore-quickstart-bootstrap", result.stdout)
                 self.assertIn(f"image: ghcr.io/gitstore-dev/oidc-bridge:{expected}", result.stdout)
 
     def test_all_profile_combinations(self):
@@ -99,7 +99,34 @@ class ComposePortsTest(unittest.TestCase):
                         self.assertEqual(services["serviceaccount-enrollment"]["command"][:3],
                                          ["/app/api", "gitctl", "enroll-serviceaccount"])
                         self.assertEqual(services["serviceaccount-enrollment"]["user"], "0:0")
+                        for name, component, volume in (
+                            ("credential-bootstrap", "api", "api-serviceaccount-issuer-key"),
+                            ("controller-credential-bootstrap", "controller", "controller-serviceaccount-secrets"),
+                        ):
+                            preparation = services[name]
+                            self.assertEqual(preparation["image"], api["image"])
+                            self.assertEqual(preparation["user"], "0:0")
+                            self.assertNotIn("build", preparation)
+                            self.assertEqual(preparation["command"][:4],
+                                             ["/app/api", "gitctl", "bootstrap", component])
+                            self.assertEqual(preparation["network_mode"], "none")
+                            self.assertEqual([v["source"] for v in preparation["volumes"]], [volume])
+                        issuer_command = services["credential-bootstrap"]["command"]
+                        for flag in ("--owner-uid", "--owner-gid"):
+                            self.assertEqual(issuer_command[issuer_command.index(flag) + 1], "65532")
+                        enrollment = services["serviceaccount-enrollment"]
+                        self.assertIn("--replace-identity", enrollment["command"])
+                        self.assertEqual(enrollment["command"][enrollment["command"].index("--identity-output-format") + 1], "toml")
+                        self.assertEqual(enrollment["command"][enrollment["command"].index("--identity-output-path") + 1],
+                                         "/run/controller-bootstrap/serviceaccount.toml")
+                        self.assertEqual(enrollment["depends_on"]["controller-credential-bootstrap"]["condition"],
+                                         "service_completed_successfully")
+                        self.assertTrue(next(v for v in enrollment["volumes"]
+                                             if v["target"] == "/run/controller-secrets")["read_only"])
                         controller = services["controller-manager"]
+                        self.assertEqual(controller["command"], ["/app/controller-manager"] + [
+                            arg for path in expected_configs for arg in ("--config-file", path)
+                        ] + ["--config-file", "/run/controller-bootstrap/serviceaccount.toml"])
                         self.assertNotIn("extra_hosts", controller)
                         self.assertNotIn("GITSTORE_API__AUTH__OIDC_JWT__ISSUER_URI", controller.get("environment", {}))
                         self.assertNotIn("SSL_CERT_FILE", controller.get("environment", {}))

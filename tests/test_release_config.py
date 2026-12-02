@@ -1,4 +1,4 @@
-"""Regression checks for the GitStore 0.1.0-alpha.11 configuration contract."""
+"""Regression checks for the GitStore 0.1.0-alpha.12 configuration contract."""
 
 from pathlib import Path
 import tomllib
@@ -62,13 +62,12 @@ class ReleaseConfigTest(unittest.TestCase):
     def test_bootstrap_supports_the_shell_free_api_image(self):
         compose = (ROOT / "compose.local.yml").read_text()
         self.assertIn("--serviceaccount-signing-key-file /run/secrets/serviceaccount-signing-key", compose)
-        self.assertIn("/app/api gitctl generate-signing-key", compose)
         self.assertNotIn("/app/gitctl", compose)
-        self.assertIn("chown 65532:65532 /run/api-issuer/serviceaccount-signing-key", compose)
-        self.assertIn("--record-output-path /run/controller-secrets/gitstore-controller-manager-signing-key.json", compose)
+        self.assertNotIn("/bin/sh", compose)
+        self.assertNotIn("build:", compose)
         self.assertIn("/run/controller-secrets/gitstore-controller-manager-signing-key/privateKey", compose)
-        self.assertIn('migration_dir="$$controller_key_dir.migration"', compose)
-        self.assertIn('mv "$$controller_key_dir" "$$migration_dir/privateKey"', compose)
+        self.assertIn("/run/controller-secrets/gitstore-controller-manager-signing-key.json", compose)
+        self.assertIn("/run/controller-bootstrap/serviceaccount.toml", compose)
 
 
 if __name__ == "__main__":
