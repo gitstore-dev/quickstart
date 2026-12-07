@@ -10,7 +10,7 @@ PROXY_COMPOSE_FILES = $(if $(filter caddy,$(PROXY)),-f compose.proxy.yml $(if $(
 export CONFIG_FILES = /etc/gitstore/gitstore.toml$(if $(filter prod,$(PROFILE)), /etc/gitstore/prod/gitstore.prod.toml,)
 export API_CONFIG_ARGS = $(foreach file,$(CONFIG_FILES),--config-file $(file))
 
-COMPOSE = docker compose --profile local -f compose.yml -f compose.local.yml $(PROFILE_COMPOSE_FILES) $(PROXY_COMPOSE_FILES)
+COMPOSE = docker compose --profile local -f compose.yml $(PROFILE_COMPOSE_FILES) $(PROXY_COMPOSE_FILES)
 
 .PHONY: help validate up down logs ps config pull clean proxy-ca
 

@@ -33,7 +33,7 @@ class ReleaseConfigTest(unittest.TestCase):
 
     def test_admin_graphql_consumers_use_the_named_admin_endpoint(self):
         config = (ROOT / "configs/gitstore.toml").read_text()
-        compose = (ROOT / "compose.local.yml").read_text()
+        compose = (ROOT / "compose.yml").read_text()
         caddy = (ROOT / "configs/proxy/Caddyfile").read_text()
 
         self.assertIn('api_uri = "http://api:4000/admin/graphql"', config)
@@ -110,7 +110,7 @@ class ReleaseConfigTest(unittest.TestCase):
         self.assertIn("verbs: [read, list]", policy)
 
     def test_bootstrap_supports_the_shell_free_api_image(self):
-        compose = (ROOT / "compose.local.yml").read_text()
+        compose = (ROOT / "compose.yml").read_text()
         self.assertIn("--serviceaccount-signing-key-file /run/secrets/serviceaccount-signing-key", compose)
         self.assertNotIn("/app/gitctl", compose)
         self.assertNotIn("/bin/sh", compose)
