@@ -1,7 +1,7 @@
 services:
   scylla-1:
     image: scylladb/scylla:2026.1
-    command: ["--seeds=scylla-1", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
+    command: ["--seeds=scylla-1", "--endpoint-snitch=GossipingPropertyFileSnitch", "--dc=datacenter1", "--rack=rack1", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
     volumes:
       - scylla-1-data:/var/lib/scylla
     healthcheck:
@@ -15,7 +15,7 @@ services:
 
   scylla-2:
     image: scylladb/scylla:2026.1
-    command: ["--seeds=scylla-1", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
+    command: ["--seeds=scylla-1", "--endpoint-snitch=GossipingPropertyFileSnitch", "--dc=datacenter1", "--rack=rack2", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
     volumes:
       - scylla-2-data:/var/lib/scylla
     depends_on:
@@ -32,7 +32,7 @@ services:
 
   scylla-3:
     image: scylladb/scylla:2026.1
-    command: ["--seeds=scylla-1", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
+    command: ["--seeds=scylla-1", "--endpoint-snitch=GossipingPropertyFileSnitch", "--dc=datacenter1", "--rack=rack3", "--developer-mode=1", "--overprovisioned=1", "--smp=${SCYLLA_CLUSTER_SMP:-1}", "--max-networking-io-control-blocks=${SCYLLA_CLUSTER_MAX_NETWORKING_IO_CONTROL_BLOCKS:-2048}"]
     volumes:
       - scylla-3-data:/var/lib/scylla
     depends_on:

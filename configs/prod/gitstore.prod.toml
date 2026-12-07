@@ -1,0 +1,69 @@
+# Production-shaped local reference overlay; merged after gitstore.toml.
+
+[api.datastore]
+backend = "scylla"
+
+[api.datastore.scylla]
+hosts = "scylla-1:9042,scylla-2:9042,scylla-3:9042"
+keyspace = "gitstore"
+
+[api.watch.journal]
+retention = "168h"
+bookmark_interval = "30s"
+
+[api.watch.journal.cdc]
+confidence_window = "500ms"
+
+[api.watch.journal.read]
+batch_size = 256
+max_replay_events = 100000
+
+[api.watch.journal.subscriber]
+buffer = 64
+backpressure = "30s"
+
+[api.watch.journal.poll]
+min = "100ms"
+max = "2s"
+
+[api.watch.journal.materializer]
+lease_ttl = "30s"
+lease_renew_interval = "10s"
+max_lag = "60s"
+
+[api.auth.authn]
+chain = ["oidc-jwt", "static-users", "serviceaccount-assertion", "serviceaccount-jwt", "anonymous"]
+
+[api.auth.oidc_jwt]
+issuer_uri = "http://localhost:4444/"
+client_id = "gitstore"
+audience = "gitstore"
+clock_skew = "2m"
+# Keep OIDC subjects distinct from the static bootstrap administrator.
+username_claim = "sub"
+
+[api.auth.authz]
+provider = "opa"
+
+[api.auth.opa]
+# The seed matches the static local bootstrap user. Dynamic RBAC writes require
+# a separate explicit opt-in; enabling OPA startup does not enable them.
+initial_admin_subject = "admin"
+writes_enabled = false
+
+[api.auth.userdir]
+provider = "kratos"
+
+[api.auth.kratos]
+admin_uri = "http://kratos:4434"
+webhook_uri = "http://0.0.0.0:8085"
+
+[[api.auth.kratos.mappings]]
+provider = "oidc-jwt"
+issuer = "http://localhost:4444/"
+mode = "uid"
+
+[[api.auth.kratos.mappings]]
+provider = "oidc-jwt"
+issuer = "https://localhost/sso/"
+mode = "uid"

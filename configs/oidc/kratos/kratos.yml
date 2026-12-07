@@ -1,4 +1,4 @@
-version: v1.3.1
+version: v26.2.0
 serve:
   public:
     base_url: http://localhost:4433/
@@ -13,14 +13,21 @@ serve:
     host: 0.0.0.0
     port: 4434
 identity:
-  default_schema_id: gitstore-user
+  default_schema_id: customer
   schemas:
-    - id: gitstore-user
+    - id: staff
+      url: file:///etc/config/kratos/staff.schema.json
+      selfservice_selectable: false
+    - id: customer
       url: file:///etc/config/kratos/identity.schema.json
+      selfservice_selectable: true
+    - id: serviceAccount
+      url: file:///etc/config/kratos/serviceaccount.schema.json
+      selfservice_selectable: false
 courier:
   smtp:
-    # The local MailSlurper image uses implicit TLS and a bundled demo certificate.
-    connection_uri: smtps://test:test@mailslurper:1025/?skip_ssl_verify=true
+    # MailSlurper uses implicit TLS but does not support SMTP AUTH.
+    connection_uri: smtps://mailslurper:1025/?skip_ssl_verify=true
 selfservice:
   default_browser_return_url: http://localhost:4455/welcome
   allowed_return_urls:
@@ -47,10 +54,6 @@ selfservice:
       enabled: true
       ui_url: http://localhost:4455/registration
       lifespan: 10m
-      after:
-        password:
-          hooks:
-            - hook: session
 hashers:
   algorithm: bcrypt
   bcrypt:

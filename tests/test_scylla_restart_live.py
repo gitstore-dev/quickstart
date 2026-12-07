@@ -23,7 +23,7 @@ class ScyllaRestartTest(unittest.TestCase):
         project = "qs-scylla-restart-" + uuid.uuid4().hex[:10]
         prefix = os.environ.get("GITSTORE_TEST_SCYLLA_SUBNET_PREFIX", "172.30.211")
         with tempfile.TemporaryDirectory(prefix=project) as directory:
-            result = compose(datastore="scylla", profile="cluster", cluster_prefix=prefix)
+            result = compose("prod", cluster_prefix=prefix)
             self.assertEqual(result.returncode, 0, result.stderr)
             config = json.loads(self.run_command(
                 ["docker", "compose", "-f", "-", "config", "--format", "json", "--no-interpolate"],

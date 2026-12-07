@@ -12,18 +12,97 @@ services:
       - ./configs:/etc/gitstore:ro
     networks: [gitstore]
 
+  credential-bootstrap:
+    profiles: [local]
+    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
+    user: "0:0"
+    command:
+      - /app/api
+      - gitctl
+      - bootstrap
+      - api
+      - --private-key-path
+      - /run/api-issuer/serviceaccount-signing-key
+      - --owner-uid
+      - "65532"
+      - --owner-gid
+      - "65532"
+    volumes:
+      - api-serviceaccount-issuer-key:/run/api-issuer
+    network_mode: none
+
+  controller-credential-bootstrap:
+    profiles: [local]
+    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
+    user: "0:0"
+    command:
+      - /app/api
+      - gitctl
+      - bootstrap
+      - controller
+      - --private-key-path
+      - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
+      - --record-output-path
+      - /run/controller-secrets/gitstore-controller-manager-signing-key.json
+      - --key-id
+      - controller-key
+    volumes:
+      - controller-serviceaccount-secrets:/run/controller-secrets
+    network_mode: none
+
+  serviceaccount-enrollment:
+    profiles: [local]
+    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
+    user: "0:0"
+    environment:
+      GITSTORE_BOOTSTRAP_ADMIN_USERNAME: ${GITSTORE_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      GITSTORE_BOOTSTRAP_ADMIN_PASSWORD: ${GITSTORE_BOOTSTRAP_ADMIN_PASSWORD:-admin123}
+    command:
+      - /app/api
+      - gitctl
+      - enroll-serviceaccount
+      - --api-url
+      - http://api:4000/admin/graphql
+      - --name
+      - gitstore-controller-manager
+      - --key-id
+      - controller-key
+      - --replace-existing-key
+      - --private-key-path
+      - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
+      - --identity-output-path
+      - /run/controller-bootstrap/serviceaccount.toml
+      - --identity-output-format
+      - toml
+      # memdb assigns a new UID on restart; preserve keys and explicitly rebind it.
+      - --replace-identity
+    depends_on:
+      api:
+        condition: service_healthy
+      controller-credential-bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - controller-serviceaccount-secrets:/run/controller-secrets:ro
+      - controller-serviceaccount-identity:/run/controller-bootstrap
+    networks: [gitstore]
+
   api:
     image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
-    command: /app/api ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
+    command: >-
+      /app/api ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
+      --serviceaccount-signing-key-file /run/secrets/serviceaccount-signing-key
     ports:
       - "${GITSTORE_HOST_API_GRAPHQL_PORT:-4000}:4000"
       - "${GITSTORE_HOST_API_GIT_PORT:-9000}:9000"
     volumes:
       - gitstore-repos:/var/lib/gitstore/repos
       - ./configs:/etc/gitstore:ro
+      - api-serviceaccount-issuer-key:/run/secrets:ro
     depends_on:
       git-service:
         condition: service_started
+      credential-bootstrap:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/app/api", "gitctl", "healthcheck"]
       # Fresh Scylla clusters need time for schema migrations before listening.
@@ -35,12 +114,18 @@ services:
 
   controller-manager:
     image: ghcr.io/gitstore-dev/controller-manager:${GITSTORE_TAG:-latest}
-    command: /app/controller-manager ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
+    command: >-
+      /app/controller-manager ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
+      --config-file /run/controller-bootstrap/serviceaccount.toml
     volumes:
       - ./configs:/etc/gitstore:ro
+      - controller-serviceaccount-identity:/run/controller-bootstrap:ro
+      - controller-serviceaccount-secrets:/run/secrets:ro
     depends_on:
       api:
         condition: service_healthy
+      serviceaccount-enrollment:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:5001/health"]
       interval: 5s
@@ -54,3 +139,6 @@ networks:
 
 volumes:
   gitstore-repos:
+  api-serviceaccount-issuer-key:
+  controller-serviceaccount-secrets:
+  controller-serviceaccount-identity:
