@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: hydra
       POSTGRES_PASSWORD: ${HYDRA_DB_PASSWORD:?set HYDRA_DB_PASSWORD in .env, 32+ chars}
       POSTGRES_DB: hydra
+    volumes:
+      - hydra-postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hydra -d hydra"]
       interval: 5s
@@ -13,7 +15,7 @@ services:
     networks: [gitstore]
 
   hydra-migrate:
-    image: oryd/hydra:v2.3.0
+    image: oryd/hydra:v26.2.0
     command: migrate sql up --yes -e
     environment:
       DSN: postgres://hydra:${HYDRA_DB_PASSWORD}@hydra-postgres:5432/hydra?sslmode=disable&max_conns=20
@@ -26,7 +28,7 @@ services:
     restart: "no"
 
   hydra:
-    image: oryd/hydra:v2.3.0
+    image: oryd/hydra:v26.2.0
     command: serve all --config /etc/config/hydra/config.yaml --dev
     ports:
       - "${GITSTORE_HOST_OIDC_ISSUER_PORT:-4444}:4444"
@@ -77,6 +79,8 @@ services:
       POSTGRES_USER: kratos
       POSTGRES_PASSWORD: ${KRATOS_DB_PASSWORD:?set KRATOS_DB_PASSWORD in .env, 32+ chars}
       POSTGRES_DB: kratos
+    volumes:
+      - kratos-postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kratos -d kratos"]
       interval: 5s
@@ -85,7 +89,7 @@ services:
     networks: [gitstore]
 
   kratos-migrate:
-    image: oryd/kratos:v1.3.1
+    image: oryd/kratos:v26.2.0
     command: migrate sql up --yes -e
     environment:
       DSN: postgres://kratos:${KRATOS_DB_PASSWORD}@kratos-postgres:5432/kratos?sslmode=disable&max_conns=20
@@ -96,8 +100,8 @@ services:
     restart: "no"
 
   kratos:
-    image: oryd/kratos:v1.3.1
-    command: serve --config /etc/config/kratos/kratos.yml --dev --watch-courier
+    image: oryd/kratos:v26.2.0
+    command: serve --config /etc/config/kratos/kratos.yml,/etc/config/kratos/gitstore-hooks.yml --dev --watch-courier
     ports:
       - "${GITSTORE_HOST_KRATOS_PUBLIC_PORT:-4433}:4433"
     environment:
@@ -108,6 +112,10 @@ services:
     volumes:
       - ./configs/oidc/kratos/kratos.yml:/etc/config/kratos/kratos.yml:ro
       - ./configs/oidc/kratos/identity.schema.json:/etc/config/kratos/identity.schema.json:ro
+      - ./configs/oidc/kratos/staff.schema.json:/etc/config/kratos/staff.schema.json:ro
+      - ./configs/oidc/kratos/serviceaccount.schema.json:/etc/config/kratos/serviceaccount.schema.json:ro
+      - ./configs/oidc/kratos/gitstore-hooks.yml:/etc/config/kratos/gitstore-hooks.yml:ro
+      - ./configs/oidc/kratos/webhook.jsonnet:/etc/config/kratos/webhook.jsonnet:ro
     depends_on:
       kratos-migrate:
         condition: service_completed_successfully
@@ -119,7 +127,7 @@ services:
     networks: [gitstore]
 
   kratos-selfservice-ui:
-    image: oryd/kratos-selfservice-ui-node:v1.3.1
+    image: oryd/kratos-selfservice-ui-node:v26.2.0
     ports:
       - "${GITSTORE_HOST_KRATOS_UI_PORT:-4455}:3000"
     environment:
@@ -138,6 +146,7 @@ services:
     image: oryd/mailslurper:latest-smtps
     ports:
       - "${GITSTORE_HOST_MAILSLURPER_PORT:-4436}:4436"
+      - "127.0.0.1:${GITSTORE_HOST_MAILSLURPER_API_PORT:-4437}:4437"
     networks: [gitstore]
 
   oidc-bridge:
@@ -172,3 +181,7 @@ services:
     depends_on:
       hydra:
         condition: service_healthy
+
+volumes:
+  hydra-postgres-data:
+  kratos-postgres-data:

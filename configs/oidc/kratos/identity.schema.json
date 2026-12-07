@@ -1,7 +1,7 @@
 {
-  "$id": "https://gitstore.dev/schemas/identity.json",
+  "$id": "https://gitstore.dev/schemas/identity/customer/v1.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "GitStore User",
+  "title": "GitStore Customer",
   "type": "object",
   "properties": {
     "traits": {
@@ -21,9 +21,16 @@
             "verification": { "via": "email" }
           }
         },
-        "username": { "type": "string", "title": "Username", "minLength": 3 }
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9._-]*$"
+        },
+        "full_name": { "type": "string", "title": "Full name", "minLength": 1, "maxLength": 256 }
       },
-      "required": ["email", "username"],
+      "required": ["username", "email"],
       "additionalProperties": false
     }
   }
