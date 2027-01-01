@@ -1,7 +1,36 @@
 # Production-shaped local reference overlay; merged after gitstore.toml.
+[api.discovery]
+profile_id = "production"
+allow_local_http = true
+allowed_origins = []
+max_age = "60s"
+required_features = ["discovery@1", "admin.self-access-review@1"]
+
+[[api.discovery.providers.profiles]]
+id = "cli"
+application_kind = "native"
+bootstrap_method = "pre_registered"
+client_id = "gitstore"
+scopes = ["openid", "profile"]
+token_endpoint_auth_method = "client_secret_basic"
+flows = ["authorization_code_pkce", "device_authorization"]
+[[api.discovery.providers.profiles.callbacks]]
+kind = "loopback"
+host = "127.0.0.1"
+path = "/callback"
+dynamic_port = true
+[[api.discovery.providers.profiles.callbacks]]
+kind = "loopback"
+host = "localhost"
+path = "/callback"
+dynamic_port = true
+[api.discovery.providers.profiles.resource_target]
+parameter = "resource"
+value = "https://api.gitstore.dev"
+grants = ["authorization_code", "urn:ietf:params:oauth:grant-type:device_code"]
 
 [api.datastore]
-backend = "scylla"
+provider = "scylla"
 
 [api.datastore.scylla]
 hosts = "scylla-1:9042,scylla-2:9042,scylla-3:9042"
@@ -31,39 +60,36 @@ lease_ttl = "30s"
 lease_renew_interval = "10s"
 max_lag = "60s"
 
-[api.auth.authn]
-chain = ["oidc-jwt", "static-users", "serviceaccount-assertion", "serviceaccount-jwt", "anonymous"]
+[api.authentication.provider]
+chain = ["oidc", "simple", "serviceaccount", "anonymous"]
 
-[api.auth.oidc_jwt]
+[api.authentication.oidc]
 issuer_uri = "http://localhost:4444/"
-client_id = "gitstore"
-audience = "gitstore"
+audience = "https://api.gitstore.dev"
 clock_skew = "2m"
 # Keep OIDC subjects distinct from the static bootstrap administrator.
 username_claim = "sub"
 
-[api.auth.authz]
+[api.authorization]
 provider = "opa"
 
-[api.auth.opa]
-# The seed matches the static local bootstrap user. Dynamic RBAC writes require
-# a separate explicit opt-in; enabling OPA startup does not enable them.
+[api.authorization.opa]
 initial_admin_subject = "admin"
-writes_enabled = false
+writes_enabled = true
 
-[api.auth.userdir]
+[api.userdir]
 provider = "kratos"
 
-[api.auth.kratos]
+[api.userdir.kratos]
 admin_uri = "http://kratos:4434"
 webhook_uri = "http://0.0.0.0:8085"
 
-[[api.auth.kratos.mappings]]
+[[api.userdir.kratos.mappings]]
 provider = "oidc-jwt"
 issuer = "http://localhost:4444/"
 mode = "uid"
 
-[[api.auth.kratos.mappings]]
+[[api.userdir.kratos.mappings]]
 provider = "oidc-jwt"
 issuer = "https://localhost/sso/"
 mode = "uid"

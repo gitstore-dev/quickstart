@@ -2,8 +2,6 @@
 PROFILE   ?= dev
 PROXY     ?= none
 
-export GITSTORE_TAG ?= latest
-
 PROFILE_COMPOSE_FILES = $(if $(filter prod,$(PROFILE)),-f compose.scylla.cluster.yml -f compose.oidc.yml,)
 PROXY_COMPOSE_FILES = $(if $(filter caddy,$(PROXY)),-f compose.proxy.yml $(if $(filter prod,$(PROFILE)),-f compose.proxy.oidc.yml,),)
 
