@@ -8,11 +8,11 @@ services:
     # of which any profile override changes - so it only ever needs the base config file.
     command: ["/app/git-service", "--config-file", "/etc/gitstore/gitstore.toml"]
     volumes:
-      - gitstore-repos:/var/lib/gitstore/repos
+      - git-service-repository-root:/var/lib/gitstore/repositories
       - ./configs:/etc/gitstore:ro
     networks: [gitstore]
 
-  credential-bootstrap:
+  api-credential-bootstrap:
     profiles: [local]
     image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
     user: "0:0"
@@ -22,13 +22,13 @@ services:
       - bootstrap
       - api
       - --private-key-path
-      - /run/api-issuer/serviceaccount-signing-key
+      - /run/api-secrets/serviceaccount-signing-key
       - --owner-uid
       - "65532"
       - --owner-gid
       - "65532"
     volumes:
-      - api-serviceaccount-issuer-key:/run/api-issuer
+      - api-serviceaccount-secrets:/run/api-secrets
     network_mode: none
 
   controller-credential-bootstrap:
@@ -41,50 +41,17 @@ services:
       - bootstrap
       - controller
       - --private-key-path
-      - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
+      - /run/controller-secrets/gitstore-controller-manager-signing-key
       - --record-output-path
       - /run/controller-secrets/gitstore-controller-manager-signing-key.json
       - --key-id
       - controller-key
+      - --public-key-path
+      - /run/controller-public-keys/gitstore-controller-manager-public-key.pem
     volumes:
       - controller-serviceaccount-secrets:/run/controller-secrets
+      - controller-serviceaccount-public-keys:/run/controller-public-keys
     network_mode: none
-
-  serviceaccount-enrollment:
-    profiles: [local]
-    image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
-    user: "0:0"
-    environment:
-      GITSTORE_BOOTSTRAP_ADMIN_USERNAME: ${GITSTORE_BOOTSTRAP_ADMIN_USERNAME:-admin}
-      GITSTORE_BOOTSTRAP_ADMIN_PASSWORD: ${GITSTORE_BOOTSTRAP_ADMIN_PASSWORD:-admin123}
-    command:
-      - /app/api
-      - gitctl
-      - enroll-serviceaccount
-      - --api-url
-      - http://api:4000/admin/graphql
-      - --name
-      - gitstore-controller-manager
-      - --key-id
-      - controller-key
-      - --replace-existing-key
-      - --private-key-path
-      - /run/controller-secrets/gitstore-controller-manager-signing-key/privateKey
-      - --identity-output-path
-      - /run/controller-bootstrap/serviceaccount.toml
-      - --identity-output-format
-      - toml
-      # memdb assigns a new UID on restart; preserve keys and explicitly rebind it.
-      - --replace-identity
-    depends_on:
-      api:
-        condition: service_healthy
-      controller-credential-bootstrap:
-        condition: service_completed_successfully
-    volumes:
-      - controller-serviceaccount-secrets:/run/controller-secrets:ro
-      - controller-serviceaccount-identity:/run/controller-bootstrap
-    networks: [gitstore]
 
   api:
     image: ghcr.io/gitstore-dev/api:${GITSTORE_TAG:-latest}
@@ -95,13 +62,15 @@ services:
       - "${GITSTORE_HOST_API_GRAPHQL_PORT:-4000}:4000"
       - "${GITSTORE_HOST_API_GIT_PORT:-9000}:9000"
     volumes:
-      - gitstore-repos:/var/lib/gitstore/repos
       - ./configs:/etc/gitstore:ro
-      - api-serviceaccount-issuer-key:/run/secrets:ro
+      - api-serviceaccount-secrets:/run/secrets:ro
+      - controller-serviceaccount-public-keys:/etc/.gitstore/public-keys:ro
     depends_on:
       git-service:
         condition: service_started
-      credential-bootstrap:
+      api-credential-bootstrap:
+        condition: service_completed_successfully
+      controller-credential-bootstrap:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/app/api", "gitctl", "healthcheck"]
@@ -116,15 +85,12 @@ services:
     image: ghcr.io/gitstore-dev/controller-manager:${GITSTORE_TAG:-latest}
     command: >-
       /app/controller-manager ${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}
-      --config-file /run/controller-bootstrap/serviceaccount.toml
     volumes:
       - ./configs:/etc/gitstore:ro
-      - controller-serviceaccount-identity:/run/controller-bootstrap:ro
       - controller-serviceaccount-secrets:/run/secrets:ro
+      - controller-checkpoints:/var/lib/gitstore/checkpoints
     depends_on:
-      api:
-        condition: service_healthy
-      serviceaccount-enrollment:
+      controller-credential-bootstrap:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:5001/health"]
@@ -138,7 +104,8 @@ networks:
     name: gitstore
 
 volumes:
-  gitstore-repos:
-  api-serviceaccount-issuer-key:
+  git-service-repository-root:
+  api-serviceaccount-secrets:
   controller-serviceaccount-secrets:
-  controller-serviceaccount-identity:
+  controller-serviceaccount-public-keys:
+  controller-checkpoints:

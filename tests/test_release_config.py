@@ -10,21 +10,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseConfigTest(unittest.TestCase):
-    def test_base_config_uses_service_grouped_keys(self):
+    def test_base_config_uses_current_schema(self):
         with (ROOT / "configs/gitstore.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
 
         self.assertEqual(config["git_service"]["grpc_port"], 50051)
         self.assertEqual(config["api"]["admin_port"], 4000)
         self.assertEqual(config["api"]["storefront_port"], 4001)
-        self.assertEqual(config["api"]["datastore"]["backend"], "memdb")
-        self.assertEqual(config["api"]["auth"]["static_users"]["jwt"], {
+        self.assertEqual(config["api"]["datastore"]["provider"], "simple")
+        self.assertEqual(config["api"]["authentication"]["simple"]["users_file"],
+                         "/etc/gitstore/users.yaml")
+        self.assertEqual(config["api"]["authentication"]["simple"]["jwt"], {
             "secret": "local-development-jwt-secret-at-least-32-characters",
             "ttl": "24h",
-            "issuer": "gitstore",
+            "issuer": "https://id.gitstore.dev",
             "refresh_grace": "60s",
         })
-        self.assertNotIn("jwt", config["api"]["auth"])
+        self.assertEqual(config["api"]["authentication"]["provider"]["chain"],
+                         ["simple", "serviceaccount", "anonymous"])
         self.assertEqual(config["grpc_auth"]["hmac_secret"], "local-development-grpc-hmac-secret")
         self.assertEqual(config["push_limits"], {"max_pack_size": "512MiB", "max_file_size": "100MiB"})
         self.assertNotIn("features", config)
@@ -37,35 +40,28 @@ class ReleaseConfigTest(unittest.TestCase):
         caddy = (ROOT / "configs/proxy/Caddyfile").read_text()
 
         self.assertIn('api_uri = "http://api:4000/admin/graphql"', config)
-        self.assertIn("http://api:4000/admin/graphql", compose)
+        self.assertIn("./configs:/etc/gitstore:ro", compose)
+        self.assertIn("${API_CONFIG_ARGS:---config-file /etc/gitstore/gitstore.toml}", compose)
         self.assertIn("rewrite * /admin/graphql", caddy)
         self.assertNotIn("rewrite * /graphql", caddy)
-
-    def test_scylla_overlays_use_journal_contract(self):
-        for name in ("gitstore.scylla.toml", "gitstore.cluster.toml"):
-            with (ROOT / "configs/scylla" / name).open("rb") as config_file:
-                config = tomllib.load(config_file)
-            journal = config["api"]["watch"]["journal"]
-            self.assertEqual(config["api"]["datastore"]["backend"], "scylla")
-            self.assertEqual(journal["retention"], "168h")
-            self.assertEqual(journal["cdc"]["confidence_window"], "500ms")
-            self.assertNotIn("features", config)
 
     def test_prod_profile_uses_scylla_oidc_opa_and_kratos_userdir(self):
         with (ROOT / "configs/prod/gitstore.prod.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
 
-        self.assertEqual(config["api"]["datastore"]["backend"], "scylla")
+        self.assertEqual(config["api"]["datastore"]["provider"], "scylla")
         self.assertEqual(
             config["api"]["datastore"]["scylla"]["hosts"].split(","),
             ["scylla-1:9042", "scylla-2:9042", "scylla-3:9042"],
         )
-        self.assertIn("oidc-jwt", config["api"]["auth"]["authn"]["chain"])
-        self.assertEqual(config["api"]["auth"]["authz"]["provider"], "opa")
-        self.assertFalse(config["api"]["auth"]["opa"]["writes_enabled"])
-        self.assertEqual(config["api"]["auth"]["userdir"]["provider"], "kratos")
-        self.assertEqual(config["api"]["auth"]["kratos"]["admin_uri"], "http://kratos:4434")
-        self.assertEqual(config["api"]["auth"]["kratos"]["webhook_uri"], "http://0.0.0.0:8085")
+        self.assertEqual(config["api"]["watch"]["journal"]["retention"], "168h")
+        self.assertEqual(config["api"]["watch"]["journal"]["cdc"]["confidence_window"], "500ms")
+        self.assertIn("oidc", config["api"]["authentication"]["provider"]["chain"])
+        self.assertEqual(config["api"]["authorization"]["provider"], "opa")
+        self.assertTrue(config["api"]["authorization"]["opa"]["writes_enabled"])
+        self.assertEqual(config["api"]["userdir"]["provider"], "kratos")
+        self.assertEqual(config["api"]["userdir"]["kratos"]["admin_uri"], "http://kratos:4434")
+        self.assertEqual(config["api"]["userdir"]["kratos"]["webhook_uri"], "http://0.0.0.0:8085")
 
     def test_kratos_registration_uses_a_supported_customer_profile(self):
         kratos = (ROOT / "configs/oidc/kratos/kratos.yml").read_text()
@@ -115,9 +111,10 @@ class ReleaseConfigTest(unittest.TestCase):
         self.assertNotIn("/app/gitctl", compose)
         self.assertNotIn("/bin/sh", compose)
         self.assertNotIn("build:", compose)
-        self.assertIn("/run/controller-secrets/gitstore-controller-manager-signing-key/privateKey", compose)
+        self.assertIn("/run/controller-secrets/gitstore-controller-manager-signing-key", compose)
         self.assertIn("/run/controller-secrets/gitstore-controller-manager-signing-key.json", compose)
-        self.assertIn("/run/controller-bootstrap/serviceaccount.toml", compose)
+        self.assertIn("/run/controller-public-keys/gitstore-controller-manager-public-key.pem", compose)
+        self.assertNotIn("/run/controller-bootstrap/serviceaccount.toml", compose)
 
 
 if __name__ == "__main__":

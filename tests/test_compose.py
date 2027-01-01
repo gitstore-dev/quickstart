@@ -102,28 +102,36 @@ class ComposeProfilesTest(unittest.TestCase):
                     ] + ["--serviceaccount-signing-key-file", "/run/secrets/serviceaccount-signing-key"])
                     self.assertEqual(api["healthcheck"]["test"],
                                      ["CMD", "/app/api", "gitctl", "healthcheck"])
-                    enrollment = services["serviceaccount-enrollment"]
-                    self.assertEqual(enrollment["command"][:3],
-                                     ["/app/api", "gitctl", "enroll-serviceaccount"])
-                    self.assertEqual(enrollment["user"], "0:0")
-                    self.assertEqual(enrollment["depends_on"]["controller-credential-bootstrap"]["condition"],
-                                     "service_completed_successfully")
-                    self.assertEqual(
-                        enrollment["command"][enrollment["command"].index("--identity-output-path") + 1],
-                        "/run/controller-bootstrap/serviceaccount.toml",
-                    )
+                    if profile == "prod":
+                        enrollment = services["serviceaccount-enrollment"]
+                        self.assertEqual(enrollment["command"][:3],
+                                         ["/app/api", "gitctl", "enroll-serviceaccount"])
+                        self.assertEqual(enrollment["user"], "0:0")
+                        self.assertEqual(
+                            enrollment["depends_on"]["controller-credential-bootstrap"]["condition"],
+                            "service_completed_successfully",
+                        )
+                        self.assertEqual(
+                            enrollment["command"][enrollment["command"].index("--identity-output-path") + 1],
+                            "/run/controller-bootstrap/serviceaccount.toml",
+                        )
+                    else:
+                        self.assertNotIn("serviceaccount-enrollment", services)
                     controller = services["controller-manager"]
                     self.assertEqual(controller["command"], ["/app/controller-manager"] + [
                         arg for path in configs for arg in ("--config-file", path)
-                    ] + ["--config-file", "/run/controller-bootstrap/serviceaccount.toml"])
+                    ])
                     self.assertNotIn("extra_hosts", controller)
-                    self.assertNotIn("GITSTORE_API__AUTH__OIDC_JWT__ISSUER_URI",
+                    self.assertNotIn("GITSTORE_API__AUTHENTICATION__OIDC__ISSUER_URI",
                                      controller.get("environment", {}))
                     self.assertFalse(any(v.get("target") == "/run/proxy-ca"
                                          for v in controller["volumes"]))
                     for name, component, volume in (
-                        ("credential-bootstrap", "api", "api-serviceaccount-issuer-key"),
-                        ("controller-credential-bootstrap", "controller", "controller-serviceaccount-secrets"),
+                        ("api-credential-bootstrap", "api", ["api-serviceaccount-secrets"]),
+                        ("controller-credential-bootstrap", "controller", [
+                            "controller-serviceaccount-secrets",
+                            "controller-serviceaccount-public-keys",
+                        ]),
                     ):
                         preparation = services[name]
                         self.assertEqual(preparation["image"], api["image"])
@@ -132,7 +140,7 @@ class ComposeProfilesTest(unittest.TestCase):
                         self.assertEqual(preparation["command"][:4],
                                          ["/app/api", "gitctl", "bootstrap", component])
                         self.assertEqual(preparation["network_mode"], "none")
-                        self.assertEqual([v["source"] for v in preparation["volumes"]], [volume])
+                        self.assertEqual([v["source"] for v in preparation["volumes"]], volume)
 
                     if proxy == "caddy":
                         published = {
@@ -149,7 +157,7 @@ class ComposeProfilesTest(unittest.TestCase):
                                 [v.get("target") for v in api["volumes"]],
                             )
                             self.assertEqual(
-                                api["environment"]["GITSTORE_API__AUTH__OIDC_JWT__ISSUER_URI"],
+                                api["environment"]["GITSTORE_API__AUTHENTICATION__OIDC__ISSUER_URI"],
                                 "https://localhost/sso/",
                             )
                             self.assertEqual(api["depends_on"]["proxy"]["condition"],
